@@ -1,2 +1,223 @@
-# AI-Incident-Response-Agent
-로그·코드·운영 문서·외부 시스템을 활용하여 장애 원인을 분석하고 근거 기반 대응 방법을 제시하는 AI Agent 구축
+# AI Incident Response Agent
+
+로그, 코드, 운영 문서와 외부 증거를 조사해 장애 원인 후보와 대응 방법을 제시하는 **read-only AI 분석 시스템**입니다.
+
+이 프로젝트의 목표는 단순한 기능 구현이 아닙니다. Backend Engineering과 AI Application Engineering의 설계, 실패 처리, 검증 과정을 ADR·Contract·Test·Experiment와 재현 가능한 증거로 연결하는 것을 목표로 합니다.
+
+## Current Status
+
+| Item | Status |
+| --- | --- |
+| Phase | MVP Contract Design |
+| Contract | Accepted |
+| Product Code | Not started |
+| Automated Test | Not started |
+| Benchmark / AI Evaluation | To be measured |
+| Production Topology | Deferred |
+
+Contract 관점에서 첫 local vertical slice 구현을 시작할 수 있으며, 현재까지 해결되지 않은 architecture blocker는 없습니다.
+
+## What This Project Solves
+
+장애 분석에는 서로 다른 출처의 정보가 필요합니다.
+
+- Incident 설명과 운영 로그
+- Runbook과 내부 문서
+- GitHub code, commit과 pull request
+- 과거 장애 및 metric
+- AI가 생성한 분석과 추천 조치
+
+이 시스템은 위 정보를 근거 단위로 구분하고, LLM 출력을 사실로 간주하지 않으며, 근거가 연결된 구조화된 결과를 만드는 방향으로 설계합니다.
+
+MVP Agent는 분석과 제안만 수행합니다. Rollback, deployment, merge, infrastructure 변경과 같은 자율 복구 작업은 수행하지 않습니다.
+
+## First Vertical Slice
+
+첫 구현 범위는 AI 기능보다 비동기 처리의 정확성과 API Contract를 먼저 검증합니다.
+
+```text
+Incident 생성
+  -> AnalysisJob + OutboxEvent 동일 PostgreSQL transaction
+  -> Outbox Relay가 TaskIQ broker로 identifier-only message publish
+  -> Stub Worker가 PostgreSQL conditional atomic claim
+  -> Job state와 stage 저장
+  -> Fixed Structured Result 저장
+  -> Current Job API / Ephemeral SSE / Result API
+```
+
+첫 slice에서는 실제 AI 대신 `STUB`으로 표시된 고정 fixture 결과를 사용합니다.
+
+### Included
+
+- Incident 생성
+- Transactional Outbox
+- At-least-once delivery와 idempotent processing
+- Worker atomic claim 경쟁 처리
+- Persistent Job state와 stage-based progress
+- Current Job REST API
+- Ephemeral SSE progress
+- Versioned Structured Result 저장과 조회
+- Duplicate delivery 및 publication ordering race 검증
+
+### Not Included Yet
+
+- 실제 OpenAI API 호출
+- LangGraph execution
+- Qdrant, RAG와 GitHub API
+- Document pipeline
+- S3 / MinIO
+- Cache
+- 실제 AI evaluation와 performance benchmark
+- Worker crash lease recovery
+- Durable SSE event log와 cursor replay
+- Production deployment topology
+
+## Architecture
+
+```text
+Client
+  | REST / SSE
+  v
+FastAPI ------------------------------> PostgreSQL
+  |                                      ^   |
+  | creates AnalysisJob + Outbox intent  |   | unpublished event
+  |                                      |   v
+  |                                  Outbox Relay
+  |                                      |
+  |                                      | identifier-only publish
+  |                                      v
+  |                                Redis / TaskIQ
+  |                                      |
+  |                                      v
+  +------ current state / SSE         Worker
+                                         |
+                                         +---- progress / result / failure
+```
+
+후속 AI slice에서는 Worker 뒤에 Document Pipeline, Qdrant, LangGraph, RAG, GitHub와 OpenAI adapter가 연결됩니다.
+
+### Runtime Responsibilities
+
+| Component | Responsibility |
+| --- | --- |
+| FastAPI | REST API, request validation, domain transaction, Job/Outbox intent 생성, current state와 SSE |
+| Outbox Relay | Unpublished outbox 조회, TaskIQ publish, publication 결과 기록 |
+| Worker | Atomic execution claim, progress/result/failure 저장, 장시간 분석 workflow |
+| PostgreSQL | Domain state, Job state, metadata와 Outbox의 source of truth |
+| Redis / TaskIQ | At-least-once task delivery |
+| Object Storage | 원본 문서와 artifact의 source of truth |
+| Qdrant | 재구축 가능한 Knowledge Generation별 파생 검색 index |
+
+FastAPI는 broker에 직접 publish하지 않으며, Queue에는 큰 payload 대신 identifier만 전달합니다.
+
+## Job and Publication Contract
+
+AnalysisJob lifecycle과 broker publication lifecycle을 분리합니다.
+
+```text
+Job state:  QUEUED -> RUNNING -> COMPLETED
+                          +---> FAILED
+
+Queued stage:
+  WAITING_FOR_PUBLISH -> WAITING_FOR_WORKER
+```
+
+- AnalysisJob은 처음부터 `QUEUED + WAITING_FOR_PUBLISH`로 생성합니다.
+- Publication 여부는 Job state가 아니라 `OutboxEvent.published_at`이 소유합니다.
+- Worker는 broker message 수신만으로 실행 권한을 얻지 않습니다.
+- `state = QUEUED` 조건의 PostgreSQL compare-and-set에 성공한 Worker만 실행합니다.
+- Consumer가 Relay의 publication DB 기록보다 먼저 실행돼도 Job을 claim할 수 있습니다.
+- 늦게 완료된 Relay transaction은 이미 `RUNNING`인 Job의 state와 stage를 되돌리지 않습니다.
+
+첫 slice에서는 lease, heartbeat와 crash recovery를 구현하지 않습니다. 반쪽짜리 recovery mechanism 대신, 해당 요구가 구체화될 때 별도 contract로 설계합니다.
+
+## Structured Result
+
+Result는 향후 AI 출력을 수용할 수 있도록 versioned contract로 저장합니다.
+
+```json
+{
+  "schema_version": "1.0",
+  "summary": "...",
+  "root_cause_candidates": [],
+  "recommended_actions": [],
+  "limitations": [],
+  "evidence_registry": []
+}
+```
+
+핵심 invariant:
+
+- Envelope와 Payload의 `schema_version`은 같아야 합니다.
+- 첫 slice의 `generator_type`은 `STUB`입니다.
+- Evidence Strength는 `UNKNOWN | LOW | MEDIUM | HIGH`를 사용합니다.
+- Evidence Strength는 probability 또는 calibrated confidence가 아닙니다.
+- Evidence가 없는 STUB 결과는 `UNKNOWN`을 사용합니다.
+- Invalid Result는 저장하지 않으며 Job을 `COMPLETED`로 전이하지 않습니다.
+
+## Test Strategy
+
+구현은 다음 순서를 따릅니다.
+
+```text
+Requirement -> Contract -> Test -> Implementation
+```
+
+첫 slice의 required scenario:
+
+- Happy Path
+- Duplicate Broker Delivery
+- Worker Atomic Claim Competition
+- Worker Failure
+- Outbox Duplicate Publication
+- Publication / Consumer Ordering Race
+- SSE Disconnect / Reconnect
+- Invalid State Transition
+- Structured Result Schema 및 cross-field validation
+
+특히 publication ordering test는 consumer가 Relay의 DB 기록보다 먼저 실행되는 상황을 재현하고, Job이 고립되지 않는지 검증합니다.
+
+아직 위 테스트는 실행되지 않았습니다. Test result와 benchmark는 `To be measured`입니다.
+
+## Technology Direction
+
+아래 기술은 Accepted architecture 방향이며, 아직 Product Code에 설치되거나 구현됐다는 의미는 아닙니다.
+
+| Area | Technology |
+| --- | --- |
+| API / Backend | Python, FastAPI |
+| Domain State | PostgreSQL |
+| Async Job | Redis, TaskIQ |
+| Workflow | LangGraph |
+| Vector Search | Qdrant |
+| Model API | OpenAI API |
+| Object Storage | MinIO for local, AWS S3 for production |
+| Observability | OpenTelemetry, Prometheus, Grafana, Langfuse |
+
+OpenAI baseline identifier는 2026-08-28 공식 문서 확인 기준 `gpt-5.6-terra`입니다. Model availability와 account access는 실제 구현 및 운영 시점에 다시 검증합니다.
+
+## Engineering Records
+
+로컬 개발 환경의 `docs/`에는 다음 engineering record가 있습니다. 이 디렉터리는 프로젝트 소유자의 의도에 따라 Git에서 제외되어 있습니다.
+
+```text
+docs/
+├─ PROJECT_CONTEXT.md
+├─ PORTFOLIO_REQUIREMENTS.md
+├─ adr/
+├─ architecture/
+├─ contracts/
+├─ experiments/
+├─ troubleshooting/
+├─ portfolio/
+└─ handoff/CURRENT_STATUS.md
+```
+
+- ADR: 결정의 Context, Alternatives, Trade-off와 reversal condition
+- Contract: User Journey, Domain, API/SSE, Test와 Structured Result schema
+- Experiment: 실행 전 계획과 실행 후 재현 가능한 raw evidence
+- Troubleshooting: 실제 또는 의도적으로 재현한 failure만 기록
+- Evidence Log: 구현·테스트·측정 결과와 portfolio claim 연결
+
+
+구체적인 실행 방법과 환경 설정은 Product Code가 추가된 뒤 실제 명령으로 문서화합니다.
