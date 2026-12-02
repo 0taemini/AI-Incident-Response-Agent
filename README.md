@@ -8,10 +8,10 @@
 
 | Item | Status |
 | --- | --- |
-| Phase | MVP Contract Design |
+| Phase | First Vertical Slice - Persistence Foundation |
 | Contract | Accepted |
-| Product Code | Not started |
-| Automated Test | Not started |
+| Product Code | Domain persistence foundation implemented |
+| Automated Test | PostgreSQL integration and real Redis/TaskIQ E2E implemented |
 | Benchmark / AI Evaluation | To be measured |
 | Production Topology | Deferred |
 
@@ -27,7 +27,7 @@ Contract 관점에서 첫 local vertical slice 구현을 시작할 수 있으며
 - 과거 장애 및 metric
 - AI가 생성한 분석과 추천 조치
 
-이 시스템은 위 정보를 근거 단위로 구분하고, LLM 출력을 사실로 간주하지 않으며, 근거가 연결된 구조화된 결과를 만드는 방향으로 설계합니다.
+이 시스템은 위   정보를 근거 단위로 구분하고, LLM 출력을 사실로 간주하지 않으며, 근거가 연결된 구조화된 결과를 만드는 방향으로 설계합니다.
 
 MVP Agent는 분석과 제안만 수행합니다. Rollback, deployment, merge, infrastructure 변경과 같은 자율 복구 작업은 수행하지 않습니다.
 
@@ -177,7 +177,68 @@ Requirement -> Contract -> Test -> Implementation
 
 특히 publication ordering test는 consumer가 Relay의 DB 기록보다 먼저 실행되는 상황을 재현하고, Job이 고립되지 않는지 검증합니다.
 
-아직 위 테스트는 실행되지 않았습니다. Test result와 benchmark는 `To be measured`입니다.
+현재 persistence foundation에서 Job/Outbox transaction, duplicate claim, Result uniqueness와
+Structured Result application validation을 검증합니다. PostgreSQL concurrency, Relay, API/SSE와
+local E2E 검증 결과는 아직 `To be measured`입니다.
+
+## Local Development
+
+Python 3.12 이상이 필요합니다.
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+로컬 API 실행 (PowerShell):
+
+```powershell
+docker compose up -d --wait
+$env:DATABASE_URL = 'postgresql+psycopg://incident:local-development-only@127.0.0.1:55432/incident'
+$env:APP_PROFILE = 'local'
+python -m alembic upgrade head
+python -m uvicorn incident_agent.api:local_app --factory --host 127.0.0.1 --port 8000
+```
+
+`/docs`에서 Incident 생성, Job 생성, 현재 상태, Result 및 SSE endpoint를 확인할 수 있습니다.
+인증 우회는 명시적인 `local` profile에서만 허용됩니다.
+
+별도 터미널에서 동일한 `DATABASE_URL`과 다음 `REDIS_URL`을 설정하고 Worker와 Relay를 각각 실행합니다.
+Redis Streams의 consumer group은 기존 미처리 메시지를 읽도록 시작 위치를 `0`으로 설정합니다.
+
+```powershell
+$env:REDIS_URL = 'redis://127.0.0.1:56379/0'
+python -m taskiq worker incident_agent.tasks:broker --workers 1
+```
+
+```powershell
+python -m incident_agent.run_relay
+```
+
+Relay polling 기본값은 1초이며 `RELAY_POLL_SECONDS`로 변경할 수 있습니다.
+DB publication 기록 실패 후 동일 Outbox event 재발행이 가능하며 Worker CAS로 중복 실행을 차단합니다.
+PostgreSQL 동시 claim과 실제 Redis Streams/TaskIQ receiver를 통한 API→Relay→Worker→Result
+경로를 검증합니다. Redis E2E는 publication DB 기록보다 consumer가 먼저 완료되는 순서와
+동일 이벤트의 중복 전달도 확인합니다.
+
+PostgreSQL로 전체 테스트 실행 (각 테스트는 임시 schema를 생성하고 해당 schema만 정리합니다):
+
+```powershell
+$env:TEST_DATABASE_URL = 'postgresql+psycopg://incident:local-development-only@127.0.0.1:55432/incident'
+$env:TEST_REDIS_URL = 'redis://127.0.0.1:56379/0'
+python -m pytest -q
+```
+
+## Development Workflow
+
+자동 개발은 최신 `develop`에서 작업 브랜치를 만들어 진행합니다. 작업 단위의 테스트와
+Ruff 검사를 통과한 변경을 커밋·푸시한 뒤 `develop`에 머지하고 푸시합니다.
+충돌, 검증 실패 또는 branch protection이 발생하면 머지를 강행하지 않고 원인을 보고합니다.
+첫 수직 슬라이스 전체의 완료 여부는 각 작업 단위 머지와 별도로 계약의 완료 조건에 따라 판단합니다.
+
+현재 테스트는 빠른 contract feedback을 위해 SQLite in-memory database를 사용합니다. PostgreSQL의
+실제 transaction 및 동시성 의미는 별도 PostgreSQL integration test에서 검증할 예정이며, SQLite
+결과를 PostgreSQL 검증으로 주장하지 않습니다.
 
 ## Technology Direction
 
