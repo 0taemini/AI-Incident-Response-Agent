@@ -11,7 +11,7 @@
 | Phase | First Vertical Slice - Persistence Foundation |
 | Contract | Accepted |
 | Product Code | Domain persistence foundation implemented |
-| Automated Test | 16 tests passing locally (2026-12-02); PostgreSQL/E2E pending |
+| Automated Test | 21 tests passing locally (2026-12-02); PostgreSQL/E2E pending |
 | Benchmark / AI Evaluation | To be measured |
 | Production Topology | Deferred |
 
@@ -201,8 +201,24 @@ python -m uvicorn incident_agent.api:local_app --factory --host 127.0.0.1 --port
 ```
 
 `/docs`에서 Incident 생성, Job 생성, 현재 상태, Result 및 SSE endpoint를 확인할 수 있습니다.
-현재 Relay/Worker 실행 연결은 구현 중이므로 API만 실행하면 Job은 대기 상태에 머뭅니다.
 인증 우회는 명시적인 `local` profile에서만 허용됩니다.
+
+별도 터미널에서 동일한 `DATABASE_URL`과 다음 `REDIS_URL`을 설정하고 Worker와 Relay를 각각 실행합니다.
+Redis Streams의 consumer group은 기존 미처리 메시지를 읽도록 시작 위치를 `0`으로 설정합니다.
+
+```powershell
+$env:REDIS_URL = 'redis://127.0.0.1:56379/0'
+python -m taskiq worker incident_agent.tasks:broker --workers 1
+```
+
+```powershell
+python -m incident_agent.run_relay
+```
+
+Relay polling 기본값은 1초이며 `RELAY_POLL_SECONDS`로 변경할 수 있습니다.
+DB publication 기록 실패 후 동일 Outbox event 재발행이 가능하며 Worker CAS로 중복 실행을 차단합니다.
+현재 검증은 in-process publisher adapter를 사용합니다. 실제 Redis Streams 전달 및 PostgreSQL
+동시성/E2E 검증은 아직 완료되지 않았습니다.
 
 현재 테스트는 빠른 contract feedback을 위해 SQLite in-memory database를 사용합니다. PostgreSQL의
 실제 transaction 및 동시성 의미는 별도 PostgreSQL integration test에서 검증할 예정이며, SQLite
