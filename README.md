@@ -8,7 +8,7 @@
 
 | Item | Status |
 | --- | --- |
-| Phase | First Local Vertical Slice - Final Verification |
+| Phase | First Local Vertical Slice implemented |
 | Contract | Accepted |
 | Product Code | Local API, Outbox Relay, TaskIQ Stub Worker, SSE and versioned Result |
 | Automated Test | PostgreSQL integration, real Redis/TaskIQ adapter, live HTTP SSE and failure injection |
@@ -267,6 +267,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1
 
 이 명령의 실행 정책은 해당 프로세스에만 적용됩니다. 검증에는 synthetic fixture만 사용하며
 latency/throughput, AI quality 또는 비용 개선 수치를 측정하지 않습니다.
+
+알려진 범위: Worker claim 이후 process crash 자동 복구와 lease, durable SSE replay, production 인증과
+DB role별 권한 구성은 제공하지 않습니다. Worker 책임 경계는 현재 코드 및 architecture test로
+검증합니다. Upstream Starlette의 httpx deprecation warning이 남아 있으며 테스트 실패는 아닙니다.
 
 ## Technology Direction
 
