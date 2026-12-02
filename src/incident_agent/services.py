@@ -4,7 +4,7 @@ from copy import deepcopy
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from incident_agent.domain.models import AnalysisJob, AnalysisResult, Incident, OutboxEvent, utc_now
@@ -66,7 +66,7 @@ def claim_analysis_job(
             state="RUNNING",
             current_stage="STUB_ANALYSIS",
             attempt_count=AnalysisJob.attempt_count + 1,
-            started_at=claimed_at,
+            started_at=func.coalesce(AnalysisJob.started_at, claimed_at),
             updated_at=claimed_at,
         )
     )
