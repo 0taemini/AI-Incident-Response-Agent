@@ -1,6 +1,9 @@
 import asyncio
 import os
 
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
 from incident_agent.db import build_engine, build_session_factory
 from incident_agent.relay import relay_once
 from incident_agent.tasks import analyze_incident, broker
@@ -15,7 +18,10 @@ async def main():
     try:
 
         async def publish(envelope):
-            await analyze_incident.kiq(envelope)
+            try:
+                await analyze_incident.kiq(envelope)
+            except (RedisConnectionError, RedisTimeoutError) as exc:
+                raise ConnectionError("Broker transport unavailable") from exc
 
         while True:
             await relay_once(build_session_factory(engine), publish)

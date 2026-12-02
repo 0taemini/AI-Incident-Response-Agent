@@ -51,6 +51,13 @@ class AnalysisJob(Base):
             name="ck_job_stage",
         ),
         CheckConstraint("attempt_count >= 0", name="ck_job_attempt_count"),
+        CheckConstraint(
+            "(state = 'QUEUED' AND current_stage IN ('WAITING_FOR_PUBLISH', 'WAITING_FOR_WORKER'))"
+            " OR (state = 'RUNNING' AND current_stage IN ('STUB_ANALYSIS', 'PERSISTING_RESULT'))"
+            " OR (state = 'COMPLETED' AND current_stage = 'DONE')"
+            " OR (state = 'FAILED' AND current_stage = 'FAILED')",
+            name="ck_job_state_stage",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
@@ -73,6 +80,9 @@ class AnalysisJob(Base):
 
 class OutboxEvent(Base):
     __tablename__ = "outbox_events"
+    __table_args__ = (
+        CheckConstraint("publish_attempt_count >= 0", name="ck_outbox_attempt_count"),
+    )
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True)
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
@@ -85,6 +95,9 @@ class OutboxEvent(Base):
         JSON().with_variant(JSONB, "postgresql"), nullable=False
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    publish_attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_publish_error: Mapped[str | None] = mapped_column(Text)
+    next_publish_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AnalysisResult(Base):

@@ -216,10 +216,14 @@ python -m incident_agent.run_relay
 ```
 
 Relay polling 기본값은 1초이며 `RELAY_POLL_SECONDS`로 변경할 수 있습니다.
+발행 시도 횟수·정제된 오류·다음 발행 시각을 Outbox에 기록합니다. 연결/timeout 실패는
+기본 5초 대기 후 다음 polling에서 다시 발행하며 Job lifecycle을 변경하지 않습니다.
 DB publication 기록 실패 후 동일 Outbox event 재발행이 가능하며 Worker CAS로 중복 실행을 차단합니다.
 PostgreSQL 동시 claim과 실제 Redis Streams/TaskIQ receiver를 통한 API→Relay→Worker→Result
 경로를 검증합니다. Redis E2E는 publication DB 기록보다 consumer가 먼저 완료되는 순서와
 동일 이벤트의 중복 전달도 확인합니다.
+DB는 state/stage 조합을 check constraint로 검증합니다. 마이그레이션 테스트는 PostgreSQL의
+격리된 schema에서 upgrade→downgrade→upgrade와 ORM metadata 정합성을 확인합니다.
 
 PostgreSQL로 전체 테스트 실행 (각 테스트는 임시 schema를 생성하고 해당 schema만 정리합니다):
 
