@@ -37,3 +37,23 @@ def test_numeric_confidence_field_is_rejected() -> None:
     payload["confidence"] = 0.9
     with pytest.raises(ResultContractError, match="fields"):
         validate_result("1.0", "STUB", payload)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("recommended_actions", [{"action_id": "x", "description": "", "extra": True}]),
+        ("limitations", [42]),
+        (
+            "evidence_registry",
+            [{"evidence_id": "x", "source_type": "INVALID", "source_reference": "x"}],
+        ),
+        ("root_cause_candidates", [{"candidate_id": "x"}]),
+        ("summary", 123),
+    ],
+)
+def test_nested_payload_schema_is_strict(field, value):
+    payload = deepcopy(FIXED_STUB_RESULT)
+    payload[field] = value
+    with pytest.raises(ResultContractError):
+        validate_result("1.0", "STUB", payload)

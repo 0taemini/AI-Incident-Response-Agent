@@ -3,6 +3,10 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from pydantic import ValidationError
+
+from incident_agent.domain.result_schema import ResultPayload
+
 
 class ResultContractError(ValueError):
     pass
@@ -48,6 +52,10 @@ def _require_unique(values: Iterable[str], field: str) -> None:
 
 
 def validate_result(envelope_version: str, generator_type: str, payload: dict[str, Any]) -> None:
+    try:
+        ResultPayload.model_validate(payload)
+    except ValidationError as exc:
+        raise ResultContractError("payload fields do not match schema 1.0") from exc
     required = {
         "schema_version",
         "summary",

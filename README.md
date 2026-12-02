@@ -11,7 +11,7 @@
 | Phase | First Vertical Slice - Persistence Foundation |
 | Contract | Accepted |
 | Product Code | Domain persistence foundation implemented |
-| Automated Test | 21 tests passing locally (2026-12-02); PostgreSQL/E2E pending |
+| Automated Test | 27 tests passing with PostgreSQL (2026-12-02); Redis E2E pending |
 | Benchmark / AI Evaluation | To be measured |
 | Production Topology | Deferred |
 
@@ -218,7 +218,14 @@ python -m incident_agent.run_relay
 Relay polling 기본값은 1초이며 `RELAY_POLL_SECONDS`로 변경할 수 있습니다.
 DB publication 기록 실패 후 동일 Outbox event 재발행이 가능하며 Worker CAS로 중복 실행을 차단합니다.
 현재 검증은 in-process publisher adapter를 사용합니다. 실제 Redis Streams 전달 및 PostgreSQL
-동시성/E2E 검증은 아직 완료되지 않았습니다.
+동시성은 PostgreSQL 테스트로 검증했고 실제 Redis Streams E2E는 아직 완료되지 않았습니다.
+
+PostgreSQL로 전체 테스트 실행 (각 테스트는 임시 schema를 생성하고 해당 schema만 정리합니다):
+
+```powershell
+$env:TEST_DATABASE_URL = 'postgresql+psycopg://incident:local-development-only@127.0.0.1:55432/incident'
+python -m pytest -q
+```
 
 현재 테스트는 빠른 contract feedback을 위해 SQLite in-memory database를 사용합니다. PostgreSQL의
 실제 transaction 및 동시성 의미는 별도 PostgreSQL integration test에서 검증할 예정이며, SQLite
