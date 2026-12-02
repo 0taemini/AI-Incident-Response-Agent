@@ -240,9 +240,18 @@ Ruff 검사를 통과한 변경을 커밋·푸시한 뒤 `develop`에 머지하�
 충돌, 검증 실패 또는 branch protection이 발생하면 머지를 강행하지 않고 원인을 보고합니다.
 첫 수직 슬라이스 전체의 완료 여부는 각 작업 단위 머지와 별도로 계약의 완료 조건에 따라 판단합니다.
 
-현재 테스트는 빠른 contract feedback을 위해 SQLite in-memory database를 사용합니다. PostgreSQL의
-실제 transaction 및 동시성 의미는 별도 PostgreSQL integration test에서 검증할 예정이며, SQLite
-결과를 PostgreSQL 검증으로 주장하지 않습니다.
+환경변수가 없으면 빠른 검증을 위해 SQLite in-memory database를 사용하고 실환경 전용 테스트는
+skip합니다. 위 두 환경변수를 설정하면 PostgreSQL transaction·동시성, Redis/TaskIQ 전달,
+실제 HTTP SSE와 migration roundtrip까지 검증합니다.
+
+원시 출력과 환경 패키지 목록을 로컬 `artifacts/verification`에 보존하려면 다음을 실행합니다.
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1
+```
+
+이 명령의 실행 정책은 해당 프로세스에만 적용됩니다. 검증에는 synthetic fixture만 사용하며
+latency/throughput, AI quality 또는 비용 개선 수치를 측정하지 않습니다.
 
 ## Technology Direction
 
@@ -285,4 +294,4 @@ docs/
 - Evidence Log: 구현·테스트·측정 결과와 portfolio claim 연결
 
 
-구체적인 실행 방법과 환경 설정은 Product Code가 추가된 뒤 실제 명령으로 문서화합니다.
+실행과 검증 명령은 위 Local Development 절을 참고합니다.
