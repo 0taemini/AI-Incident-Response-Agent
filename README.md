@@ -11,7 +11,7 @@
 | Phase | First Vertical Slice - Persistence Foundation |
 | Contract | Accepted |
 | Product Code | Domain persistence foundation implemented |
-| Automated Test | 27 tests passing with PostgreSQL (2026-12-02); Redis E2E pending |
+| Automated Test | PostgreSQL integration and real Redis/TaskIQ E2E implemented |
 | Benchmark / AI Evaluation | To be measured |
 | Production Topology | Deferred |
 
@@ -217,15 +217,24 @@ python -m incident_agent.run_relay
 
 Relay polling 기본값은 1초이며 `RELAY_POLL_SECONDS`로 변경할 수 있습니다.
 DB publication 기록 실패 후 동일 Outbox event 재발행이 가능하며 Worker CAS로 중복 실행을 차단합니다.
-현재 검증은 in-process publisher adapter를 사용합니다. 실제 Redis Streams 전달 및 PostgreSQL
-동시성은 PostgreSQL 테스트로 검증했고 실제 Redis Streams E2E는 아직 완료되지 않았습니다.
+PostgreSQL 동시 claim과 실제 Redis Streams/TaskIQ receiver를 통한 API→Relay→Worker→Result
+경로를 검증합니다. Redis E2E는 publication DB 기록보다 consumer가 먼저 완료되는 순서와
+동일 이벤트의 중복 전달도 확인합니다.
 
 PostgreSQL로 전체 테스트 실행 (각 테스트는 임시 schema를 생성하고 해당 schema만 정리합니다):
 
 ```powershell
 $env:TEST_DATABASE_URL = 'postgresql+psycopg://incident:local-development-only@127.0.0.1:55432/incident'
+$env:TEST_REDIS_URL = 'redis://127.0.0.1:56379/0'
 python -m pytest -q
 ```
+
+## Development Workflow
+
+자동 개발은 최신 `develop`에서 작업 브랜치를 만들어 진행합니다. 작업 단위의 테스트와
+Ruff 검사를 통과한 변경을 커밋·푸시한 뒤 `develop`에 머지하고 푸시합니다.
+충돌, 검증 실패 또는 branch protection이 발생하면 머지를 강행하지 않고 원인을 보고합니다.
+첫 수직 슬라이스 전체의 완료 여부는 각 작업 단위 머지와 별도로 계약의 완료 조건에 따라 판단합니다.
 
 현재 테스트는 빠른 contract feedback을 위해 SQLite in-memory database를 사용합니다. PostgreSQL의
 실제 transaction 및 동시성 의미는 별도 PostgreSQL integration test에서 검증할 예정이며, SQLite
