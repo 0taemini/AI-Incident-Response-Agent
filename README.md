@@ -8,14 +8,14 @@
 
 | Item | Status |
 | --- | --- |
-| Phase | First Vertical Slice - Persistence Foundation |
+| Phase | First Local Vertical Slice - Final Verification |
 | Contract | Accepted |
-| Product Code | Domain persistence foundation implemented |
-| Automated Test | PostgreSQL integration and real Redis/TaskIQ E2E implemented |
+| Product Code | Local API, Outbox Relay, TaskIQ Stub Worker, SSE and versioned Result |
+| Automated Test | PostgreSQL integration, real Redis/TaskIQ adapter, live HTTP SSE and failure injection |
 | Benchmark / AI Evaluation | To be measured |
 | Production Topology | Deferred |
 
-Contract 관점에서 첫 local vertical slice 구현을 시작할 수 있으며, 현재까지 해결되지 않은 architecture blocker는 없습니다.
+첫 local vertical slice의 구현과 자동 검증이 포함돼 있습니다. 실제 AI 분석과 production 배포는 후속 범위입니다.
 
 ## What This Project Solves
 
@@ -177,9 +177,24 @@ Requirement -> Contract -> Test -> Implementation
 
 특히 publication ordering test는 consumer가 Relay의 DB 기록보다 먼저 실행되는 상황을 재현하고, Job이 고립되지 않는지 검증합니다.
 
-현재 persistence foundation에서 Job/Outbox transaction, duplicate claim, Result uniqueness와
-Structured Result application validation을 검증합니다. PostgreSQL concurrency, Relay, API/SSE와
-local E2E 검증 결과는 아직 `To be measured`입니다.
+자동 검증은 Job/Outbox 및 Result/Completion transaction, PostgreSQL 동시 claim/Result 저장,
+Redis/TaskIQ 중복 전달과 publication 순서 경쟁, API 계약과 실제 HTTP SSE 재연결을 포함합니다.
+
+| Requirement | Primary executable evidence |
+| --- | --- |
+| MVP-R01 Incident 생성 | `tests/integration/test_api.py` |
+| MVP-R02 Job/Outbox 원자성 | `test_job_lifecycle.py`, `test_atomic_failures.py` |
+| MVP-R03 API broker 분리 | `tests/unit/test_runtime_boundaries.py` |
+| MVP-R04 identifier-only / duplicate publication | `test_delivery.py`, `test_redis_e2e.py`, `messages.py` |
+| MVP-R05 Worker atomic claim | `tests/postgres/test_concurrency.py` |
+| MVP-R06 state/stage / terminal transition | `test_constraints.py`, `test_atomic_failures.py` |
+| MVP-R07 attempt metadata / failure | `test_delivery.py`, `test_constraints.py` |
+| MVP-R08 Result/Completion 원자성 | `test_atomic_failures.py`, `test_concurrency.py` |
+| MVP-R09 current state / ephemeral SSE | `test_live_sse.py`, `test_api.py` |
+| MVP-R10 versioned STUB result | `tests/unit/test_result_contract.py`, `test_atomic_failures.py` |
+
+이 표의 경로가 짧은 테스트 파일은 `tests/integration/`에 있습니다. `test_concurrency.py`는
+`tests/postgres/`에 있으며 `messages.py`는 `src/incident_agent/`의 strict message contract입니다.
 
 ## Local Development
 
@@ -255,7 +270,8 @@ latency/throughput, AI quality 또는 비용 개선 수치를 측정하지 않�
 
 ## Technology Direction
 
-아래 기술은 Accepted architecture 방향이며, 아직 Product Code에 설치되거나 구현됐다는 의미는 아닙니다.
+아래는 전체 Accepted architecture 방향입니다. 현재 slice에는 FastAPI, PostgreSQL, Redis/TaskIQ만
+연결돼 있으며 AI·Object Storage·observability stack은 후속 범위입니다.
 
 | Area | Technology |
 | --- | --- |
