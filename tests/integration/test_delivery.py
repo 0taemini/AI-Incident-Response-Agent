@@ -55,8 +55,7 @@ def test_publish_ack_loss_causes_same_event_republication_without_duplicate_resu
         execute_job(session_factory, message)
         raise ConnectionError("injected publication acknowledgement loss")
 
-    with pytest.raises(ConnectionError):
-        asyncio.run(relay_once(session_factory, lost_ack))
+    assert asyncio.run(relay_once(session_factory, lost_ack, failure_backoff_seconds=0)) == 0
     with session_factory() as session:
         assert session.get(OutboxEvent, event_id).published_at is None
 

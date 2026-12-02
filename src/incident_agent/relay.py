@@ -1,8 +1,9 @@
 """Publish outside DB transaction; record success without regressing consumer progress."""
 
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from incident_agent.domain.models import AnalysisJob, OutboxEvent, utc_now
@@ -14,13 +15,22 @@ async def relay_once(
     publish: Callable[[dict], Awaitable[None]],
     *,
     batch_size: int = 50,
+    failure_backoff_seconds: float = 5,
 ) -> int:
     if batch_size <= 0:
         raise ValueError("batch_size must be positive")
+    if failure_backoff_seconds < 0:
+        raise ValueError("failure_backoff_seconds must not be negative")
     with factory() as session:
         events = session.scalars(
             select(OutboxEvent)
-            .where(OutboxEvent.published_at.is_(None))
+            .where(
+                OutboxEvent.published_at.is_(None),
+                or_(
+                    OutboxEvent.next_publish_attempt_at.is_(None),
+                    OutboxEvent.next_publish_attempt_at <= utc_now(),
+                ),
+            )
             .order_by(OutboxEvent.occurred_at, OutboxEvent.id)
             .limit(batch_size)
         ).all()
@@ -39,12 +49,35 @@ async def relay_once(
         ]
     count = 0
     for message in messages:
-        await publish(message)  # Failure leaves unpublished record for a later publication attempt.
+        with factory.begin() as session:
+            session.execute(
+                update(OutboxEvent)
+                .where(OutboxEvent.id == message["event_id"])
+                .values(publish_attempt_count=OutboxEvent.publish_attempt_count + 1)
+            )
+        try:
+            await publish(message)
+        except (ConnectionError, TimeoutError):
+            with factory.begin() as session:
+                session.execute(
+                    update(OutboxEvent)
+                    .where(
+                        OutboxEvent.id == message["event_id"], OutboxEvent.published_at.is_(None)
+                    )
+                    .values(
+                        last_publish_error="BROKER_TRANSPORT_FAILURE",
+                        next_publish_attempt_at=utc_now()
+                        + timedelta(seconds=failure_backoff_seconds),
+                    )
+                )
+            continue
         with factory.begin() as session:
             session.execute(
                 update(OutboxEvent)
                 .where(OutboxEvent.id == message["event_id"], OutboxEvent.published_at.is_(None))
-                .values(published_at=utc_now())
+                .values(
+                    published_at=utc_now(), last_publish_error=None, next_publish_attempt_at=None
+                )
             )
             session.execute(
                 update(AnalysisJob)
