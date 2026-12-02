@@ -10,3 +10,4 @@ pytest-cache-files-*/
 .mypy_cache/
 .venv/
 *.db
+artifacts/

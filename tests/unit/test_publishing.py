@@ -1,0 +1,23 @@
+import asyncio
+
+import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
+from taskiq.exceptions import SendTaskError
+
+from incident_agent.publishing import publish_task
+
+
+def test_taskiq_wrapped_connection_error_is_transport_failure():
+    async def send(_envelope):
+        raise SendTaskError from RedisConnectionError("synthetic secret")
+
+    with pytest.raises(ConnectionError, match="Broker transport unavailable"):
+        asyncio.run(publish_task(send, {}))
+
+
+def test_taskiq_serialization_error_is_not_blindly_classified_as_transport():
+    async def send(_envelope):
+        raise SendTaskError from TypeError("invalid serialization")
+
+    with pytest.raises(SendTaskError):
+        asyncio.run(publish_task(send, {}))
