@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -9,6 +11,18 @@ from incident_agent.services import (
     create_analysis_job,
     create_incident,
 )
+
+
+def test_atomic_claim_preserves_existing_first_started_at(session_factory):
+    initial = datetime(2026, 1, 1, tzinfo=UTC)
+    with session_factory.begin() as session:
+        incident = create_incident(session, title="First start timestamp")
+        job, _ = create_analysis_job(session, incident_id=incident.id, correlation_id="test")
+        job.started_at = initial
+    with session_factory.begin() as session:
+        assert claim_analysis_job(session, job.id)
+    with session_factory() as session:
+        assert session.get(AnalysisJob, job.id).started_at.replace(tzinfo=UTC) == initial
 
 
 def test_job_and_outbox_are_created_in_one_transaction(session_factory) -> None:
