@@ -8,10 +8,10 @@
 
 | Item | Status |
 | --- | --- |
-| Phase | MVP Contract Design |
+| Phase | First Vertical Slice - Persistence Foundation |
 | Contract | Accepted |
-| Product Code | Not started |
-| Automated Test | Not started |
+| Product Code | Domain persistence foundation implemented |
+| Automated Test | 16 tests passing locally (2026-12-02); PostgreSQL/E2E pending |
 | Benchmark / AI Evaluation | To be measured |
 | Production Topology | Deferred |
 
@@ -27,7 +27,7 @@ Contract 관점에서 첫 local vertical slice 구현을 시작할 수 있으며
 - 과거 장애 및 metric
 - AI가 생성한 분석과 추천 조치
 
-이 시스템은 위 정보를 근거 단위로 구분하고, LLM 출력을 사실로 간주하지 않으며, 근거가 연결된 구조화된 결과를 만드는 방향으로 설계합니다.
+이 시스템은 위   정보를 근거 단위로 구분하고, LLM 출력을 사실로 간주하지 않으며, 근거가 연결된 구조화된 결과를 만드는 방향으로 설계합니다.
 
 MVP Agent는 분석과 제안만 수행합니다. Rollback, deployment, merge, infrastructure 변경과 같은 자율 복구 작업은 수행하지 않습니다.
 
@@ -177,7 +177,36 @@ Requirement -> Contract -> Test -> Implementation
 
 특히 publication ordering test는 consumer가 Relay의 DB 기록보다 먼저 실행되는 상황을 재현하고, Job이 고립되지 않는지 검증합니다.
 
-아직 위 테스트는 실행되지 않았습니다. Test result와 benchmark는 `To be measured`입니다.
+현재 persistence foundation에서 Job/Outbox transaction, duplicate claim, Result uniqueness와
+Structured Result application validation을 검증합니다. PostgreSQL concurrency, Relay, API/SSE와
+local E2E 검증 결과는 아직 `To be measured`입니다.
+
+## Local Development
+
+Python 3.12 이상이 필요합니다.
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -q
+```
+
+로컬 API 실행 (PowerShell):
+
+```powershell
+docker compose up -d --wait
+$env:DATABASE_URL = 'postgresql+psycopg://incident:local-development-only@127.0.0.1:55432/incident'
+$env:APP_PROFILE = 'local'
+python -m alembic upgrade head
+python -m uvicorn incident_agent.api:local_app --factory --host 127.0.0.1 --port 8000
+```
+
+`/docs`에서 Incident 생성, Job 생성, 현재 상태, Result 및 SSE endpoint를 확인할 수 있습니다.
+현재 Relay/Worker 실행 연결은 구현 중이므로 API만 실행하면 Job은 대기 상태에 머뭅니다.
+인증 우회는 명시적인 `local` profile에서만 허용됩니다.
+
+현재 테스트는 빠른 contract feedback을 위해 SQLite in-memory database를 사용합니다. PostgreSQL의
+실제 transaction 및 동시성 의미는 별도 PostgreSQL integration test에서 검증할 예정이며, SQLite
+결과를 PostgreSQL 검증으로 주장하지 않습니다.
 
 ## Technology Direction
 

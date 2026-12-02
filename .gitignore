@@ -1,2 +1,12 @@
 docs
 AGENTS.md
+
+# Python local artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+pytest-cache-files-*/
+.ruff_cache/
+.mypy_cache/
+.venv/
+*.db
